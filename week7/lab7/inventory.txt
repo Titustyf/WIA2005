@@ -1,0 +1,42 @@
+logged in as netops
+503 Service Unavailable — retry 1/6 in 1.02s
+Retrieved 10 devices
+Retrieved 10 devices
+Retrieved 10 devices
+Retrieved 10 devices
+503 Service Unavailable — retry 1/6 in 1.01s
+Retrieved 10 devices
+Retrieved 10 devices
+Retrieved 10 devices
+Retrieved 10 devices
+503 Service Unavailable — retry 1/6 in 1.06s
+Retrieved 10 devices
+Retrieved 10 devices
+Retrieved 10 devices
+Retrieved 10 devices
+Retrieved 10 devices
+429 Too Many Requests — waiting 1s
+Retrieved 10 devices
+Retrieved 10 devices
+503 Service Unavailable — retry 1/6 in 1.10s
+Retrieved 10 devices
+Retrieved 10 devices
+Retrieved 10 devices
+Retrieved 10 devices
+Retrieved 10 devices
+429 Too Many Requests — waiting 1s
+Retrieved 10 devices
+Retrieved 10 devices
+Retrieved 10 devices
+Retrieved 10 devices
+Retrieved 10 devices
+429 Too Many Requests — waiting 1s
+Retrieved 10 devices
+Retrieved 10 devices
+Retrieved 10 devices
+Retrieved 3 devices
+283 devices read (the API says 283), in 36 requests; saved devices.json
+  johor: 70
+  kl-hq: 71
+  penang: 71
+  pj-dc: 71

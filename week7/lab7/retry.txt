@@ -1,0 +1,7 @@
+root@6d1af43ef6ac:/lab# python3 retry_safe.py 4883
+attempt 1: 201 Created: {'id': 18, 'action': 'deny', 'src': '10.83.30.0/24', 'dst': '10.83.20.0/24', 'protocol': 'tcp', 'port': 22, 'description': 'guests may not SSH to servers'}
+
+root@6d1af43ef6ac:/lab# python3 retry_naive.py 4883
+attempt 1: no response (ConnectionError) — trying again
+attempt 2: no response (ConnectionError) — trying again
+attempt 3: 201 Created: {'id': 21, 'action': 'deny', 'src': '10.83.30.0/24', 'dst': '10.83.20.0/24', 'protocol': 'tcp', 'port': 22, 'description': 'guests may not SSH to servers'}
