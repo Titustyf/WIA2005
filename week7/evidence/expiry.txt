@@ -1,0 +1,63 @@
+Logged in successfully
+
+Reading current API state...
+Current VLANs: 4
+Current ACL entries: 0
+
+========== SYNC PLAN ==========
+
+VLAN CREATE:
+  {'id': 30, 'name': 'guests'}
+  {'id': 40, 'name': 'management'}
+  {'id': 50, 'name': 'staff'}
+  {'id': 60, 'name': 'local'}
+
+VLAN UPDATE:
+  None
+
+VLAN DELETE:
+  {'id': 99, 'name': 'old-guest'}
+
+ACL CREATE:
+  {'action': 'deny', 'src': '10.83.30.0/24', 'dst': '10.83.20.0/24', 'protocol': 'tcp', 'port': 22, 'description': 'guests-no-ssh'}
+  {'action': 'permit', 'src': '10.83.10.0/24', 'dst': '10.83.20.0/24', 'protocol': 'tcp', 'port': 443, 'description': 'users-to-servers-https'}
+  {'action': 'permit', 'src': '10.83.40.0/24', 'dst': '10.83.20.0/24', 'protocol': 'tcp', 'port': 22, 'description': 'management-ssh'}
+  {'action': 'permit', 'src': '10.83.50.0/24', 'dst': '10.83.20.0/24', 'protocol': 'tcp', 'port': 443, 'description': 'staff-to-servers-https'}
+
+ACL DELETE:
+  None
+
+Total planned operations: 9
+===============================
+
+Applying plan...
+429 Too Many Requests — waiting 1.0s
+VLAN 30 created/updated
+VLAN 40 created/updated
+429 Too Many Requests — waiting 1.0s
+VLAN 50 created/updated
+VLAN 60 created/updated
+429 Too Many Requests — waiting 1.0s
+401 Unauthorized — refreshing token
+Logged in successfully
+VLAN 99 deleted
+ACL entry created: {'id': 1, 'action': 'deny', 'src': '10.83.30.0/24', 'dst': '10.83.20.0/24', 'protocol': 'tcp', 'port': 22, 'description': 'guests-no-ssh'}
+429 Too Many Requests — waiting 1.0s
+ACL entry created: {'id': 2, 'action': 'permit', 'src': '10.83.10.0/24', 'dst': '10.83.20.0/24', 'protocol': 'tcp', 'port': 443, 'description': 'users-to-servers-https'}
+ACL entry created: {'id': 3, 'action': 'permit', 'src': '10.83.40.0/24', 'dst': '10.83.20.0/24', 'protocol': 'tcp', 'port': 22, 'description': 'management-ssh'}
+429 Too Many Requests — waiting 1.0s
+ACL entry created: {'id': 4, 'action': 'permit', 'src': '10.83.50.0/24', 'dst': '10.83.20.0/24', 'protocol': 'tcp', 'port': 443, 'description': 'staff-to-servers-https'}
+
+Verifying final API state...
+
+Reading current API state...
+429 Too Many Requests — waiting 1.0s
+401 Unauthorized — refreshing token
+Logged in successfully
+Current VLANs: 7
+Current ACL entries: 4
+
+========== VERIFICATION ==========
+VLAN state: MATCH
+ACL state:  MATCH
+SUCCESS: API state matches intent.
