@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intent Sync 4883: declarative API reconciliation</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.55; color: #1f2937; }
+  h1 { font-size: 1.6rem; margin-bottom: .2rem; }
+  h2 { margin-top: 2.2rem; border-bottom: 1px solid #e5e7eb; padding-bottom: .25rem; }
+  h3 { margin-top: 1.4rem; color: #111827; }
+  ul { padding-left: 1.4rem; margin: .5rem 0 1rem; }
+  li { margin-bottom: .35rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; margin-bottom: 1rem; }
+  th, td { border-bottom: 1px solid #e5e7eb; padding: .35rem .5rem; text-align: left; }
+  pre { background: #111827; color: #f3f4f6; padding: .8rem; border-radius: .4rem; overflow-x: auto; font-size: .82rem; }
+  pre.missing, p.missing { background: #fef2f2; color: #991b1b; padding: .5rem .75rem; border-radius: .35rem; }
+  .meta, .file { color: #6b7280; font-size: .85rem; }
+  code { font-size: .88em; background: #f3f4f6; padding: .1rem .3rem; border-radius: .25rem; }
+  pre code { background: none; padding: 0; }
+</style>
+</head>
+<body>
+<p class="meta">
+  <a href="../">← Week 2: my network</a> ·
+  <a href="../week3/">Week 3: routed</a> ·
+  <a href="../week6/">Week 6: overlay</a>
+</p>
+<h1>Intent-based network reconciliation, via REST API</h1>
+<p class="meta">Student ID ending 4883 · generated from <code>week7/intent.yaml</code> and <code>week7/README.md</code> by <code>make_page7.py</code> on 2026-12-04</p>
+<p id="summary">Declarative reconciliation of 6 VLANs and 4 ACL entries on <code>10.83.0.0/16</code> using idempotent HTTP operations, exponential backoff, and runtime token authentication.</p>
+
+<h2>Desired Intent (<code>week7/intent.yaml</code>)</h2>
+<h3>VLANs</h3>
+<section id="vlans"><table><tr><th>VLAN ID</th><th>Name</th><th>Subnet</th></tr><tr><td><code>10</code></td><td>users</td><td><code>10.83.10.0/24</code></td></tr><tr><td><code>20</code></td><td>servers</td><td><code>10.83.20.0/24</code></td></tr><tr><td><code>30</code></td><td>guests</td><td><code>10.83.30.0/24</code></td></tr><tr><td><code>40</code></td><td>management</td><td><code>10.83.40.0/24</code></td></tr><tr><td><code>50</code></td><td>staff</td><td><code>10.83.50.0/24</code></td></tr><tr><td><code>60</code></td><td>local</td><td><code>10.83.60.0/24</code></td></tr></table></section>
+<h3>ACL Entries</h3>
+<section id="acls"><table><tr><th>Action</th><th>Source</th><th>Destination</th><th>Protocol</th><th>Port</th><th>Description</th></tr><tr><td><code>deny</code></td><td><code>10.83.30.0/24</code></td><td><code>10.83.20.0/24</code></td><td><code>tcp</code></td><td><code>22</code></td><td>guests-no-ssh</td></tr><tr><td><code>permit</code></td><td><code>10.83.10.0/24</code></td><td><code>10.83.20.0/24</code></td><td><code>tcp</code></td><td><code>443</code></td><td>users-to-servers-https</td></tr><tr><td><code>permit</code></td><td><code>10.83.40.0/24</code></td><td><code>10.83.20.0/24</code></td><td><code>tcp</code></td><td><code>22</code></td><td>management-ssh</td></tr><tr><td><code>permit</code></td><td><code>10.83.50.0/24</code></td><td><code>10.83.20.0/24</code></td><td><code>tcp</code></td><td><code>443</code></td><td>staff-to-servers-https</td></tr></table></section>
+
+<h2>Evidence from <code>sync.py</code> runs</h2>
+<section id="evidence"><h3>Dry run: planning VLAN and ACL changes without modifying the API</h3>
+<p class="file">week7/evidence/dry-run.txt</p>
+<pre id="evidence-dry-run">Logged in successfully
+
+Reading current API state...
+Current VLANs: 4
+Current ACL entries: 0
+
+========== SYNC PLAN ==========
+
+VLAN CREATE:
+  {&#x27;id&#x27;: 30, &#x27;name&#x27;: &#x27;guests&#x27;}
+  {&#x27;id&#x27;: 40, &#x27;name&#x27;: &#x27;management&#x27;}
+  {&#x27;id&#x27;: 50, &#x27;name&#x27;: &#x27;staff&#x27;}
+  {&#x27;id&#x27;: 60, &#x27;name&#x27;: &#x27;local&#x27;}
+
+VLAN UPDATE:
+  None
+
+VLAN DELETE:
+  {&#x27;id&#x27;: 99, &#x27;name&#x27;: &#x27;old-guest&#x27;}
+
+ACL CREATE:
+  {&#x27;action&#x27;: &#x27;deny&#x27;, &#x27;src&#x27;: &#x27;10.83.30.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 22, &#x27;description&#x27;: &#x27;guests-no-ssh&#x27;}
+  {&#x27;action&#x27;: &#x27;permit&#x27;, &#x27;src&#x27;: &#x27;10.83.10.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 443, &#x27;description&#x27;: &#x27;users-to-servers-https&#x27;}
+  {&#x27;action&#x27;: &#x27;permit&#x27;, &#x27;src&#x27;: &#x27;10.83.40.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 22, &#x27;description&#x27;: &#x27;management-ssh&#x27;}
+  {&#x27;action&#x27;: &#x27;permit&#x27;, &#x27;src&#x27;: &#x27;10.83.50.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 443, &#x27;description&#x27;: &#x27;staff-to-servers-https&#x27;}
+
+ACL DELETE:
+  None
+
+Total planned operations: 9
+===============================
+
+DRY RUN: No changes were made.
+
+========== API AUDIT AFTER DRY-RUN ==========
+{
+    &quot;writes&quot;: 9,
+    &quot;items&quot;: [
+        {
+            &quot;seq&quot;: 1,
+            &quot;time&quot;: &quot;09:46:32&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/30&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 30 guests&quot;
+        },
+        {
+            &quot;seq&quot;: 2,
+            &quot;time&quot;: &quot;09:46:32&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/40&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 40 management&quot;
+        },
+        {
+            &quot;seq&quot;: 3,
+            &quot;time&quot;: &quot;09:46:32&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/50&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 50 staff&quot;
+        },
+        {
+            &quot;seq&quot;: 4,
+            &quot;time&quot;: &quot;09:46:49&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/60&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 60 local&quot;
+        },
+        {
+            &quot;seq&quot;: 5,
+            &quot;time&quot;: &quot;09:46:49&quot;,
+            &quot;method&quot;: &quot;DELETE&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/99&quot;,
+            &quot;status&quot;: 204,
+            &quot;change&quot;: &quot;deleted VLAN 99&quot;
+        },
+        {
+            &quot;seq&quot;: 6,
+            &quot;time&quot;: &quot;09:46:49&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 1: deny 10.83.30.0/24 \u2192 10.83.20.0/24 tcp/22&quot;
+        },
+        {
+            &quot;seq&quot;: 7,
+            &quot;time&quot;: &quot;09:49:27&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 2: permit 10.83.10.0/24 \u2192 10.83.20.0/24 tcp/443&quot;
+        },
+        {
+            &quot;seq&quot;: 8,
+            &quot;time&quot;: &quot;09:49:27&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 3: permit 10.83.40.0/24 \u2192 10.83.20.0/24 tcp/22&quot;
+        },
+        {
+            &quot;seq&quot;: 9,
+            &quot;time&quot;: &quot;09:49:27&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 4: permit 10.83.50.0/24 \u2192 10.83.20.0/24 tcp/443&quot;
+        }
+    ]
+}</pre>
+<h3>Initial sync: applying week7/intent.yaml to the API</h3>
+<p class="file">week7/evidence/apply.txt</p>
+<pre id="evidence-apply">Logged in successfully
+
+Reading current API state...
+Current VLANs: 4
+Current ACL entries: 0
+
+========== SYNC PLAN ==========
+
+VLAN CREATE:
+  {&#x27;id&#x27;: 30, &#x27;name&#x27;: &#x27;guests&#x27;}
+  {&#x27;id&#x27;: 40, &#x27;name&#x27;: &#x27;management&#x27;}
+  {&#x27;id&#x27;: 50, &#x27;name&#x27;: &#x27;staff&#x27;}
+  {&#x27;id&#x27;: 60, &#x27;name&#x27;: &#x27;local&#x27;}
+
+VLAN UPDATE:
+  None
+
+VLAN DELETE:
+  {&#x27;id&#x27;: 99, &#x27;name&#x27;: &#x27;old-guest&#x27;}
+
+ACL CREATE:
+  {&#x27;action&#x27;: &#x27;deny&#x27;, &#x27;src&#x27;: &#x27;10.83.30.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 22, &#x27;description&#x27;: &#x27;guests-no-ssh&#x27;}
+  {&#x27;action&#x27;: &#x27;permit&#x27;, &#x27;src&#x27;: &#x27;10.83.10.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 443, &#x27;description&#x27;: &#x27;users-to-servers-https&#x27;}
+  {&#x27;action&#x27;: &#x27;permit&#x27;, &#x27;src&#x27;: &#x27;10.83.40.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 22, &#x27;description&#x27;: &#x27;management-ssh&#x27;}
+  {&#x27;action&#x27;: &#x27;permit&#x27;, &#x27;src&#x27;: &#x27;10.83.50.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 443, &#x27;description&#x27;: &#x27;staff-to-servers-https&#x27;}
+
+ACL DELETE:
+  None
+
+Total planned operations: 9
+===============================
+
+Applying plan...
+VLAN 30 created/updated
+VLAN 40 created/updated
+503 Service Unavailable — retry 1/6 in 1.1s
+VLAN 50 created/updated
+Connection error — retry 1/6 in 1.3s
+VLAN 60 created/updated
+Connection error — retry 1/6 in 1.2s
+VLAN 99 deleted
+Connection error — retry 1/6 in 1.5s
+503 Service Unavailable — retry 2/6 in 2.0s
+ACL entry created: {&#x27;id&#x27;: 1, &#x27;action&#x27;: &#x27;deny&#x27;, &#x27;src&#x27;: &#x27;10.83.30.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 22, &#x27;description&#x27;: &#x27;guests-no-ssh&#x27;}
+Connection error — retry 1/6 in 1.3s
+503 Service Unavailable — retry 2/6 in 2.0s
+ACL entry created: {&#x27;id&#x27;: 2, &#x27;action&#x27;: &#x27;permit&#x27;, &#x27;src&#x27;: &#x27;10.83.10.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 443, &#x27;description&#x27;: &#x27;users-to-servers-https&#x27;}
+ACL entry created: {&#x27;id&#x27;: 3, &#x27;action&#x27;: &#x27;permit&#x27;, &#x27;src&#x27;: &#x27;10.83.40.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 22, &#x27;description&#x27;: &#x27;management-ssh&#x27;}
+ACL entry created: {&#x27;id&#x27;: 4, &#x27;action&#x27;: &#x27;permit&#x27;, &#x27;src&#x27;: &#x27;10.83.50.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 443, &#x27;description&#x27;: &#x27;staff-to-servers-https&#x27;}
+
+Verifying final API state...
+
+Reading current API state...
+Current VLANs: 7
+Current ACL entries: 4
+
+========== VERIFICATION ==========
+VLAN state: MATCH
+ACL state:  MATCH
+SUCCESS: API state matches intent.
+
+========== API AUDIT AFTER APPLY ==========
+{
+    &quot;writes&quot;: 9,
+    &quot;items&quot;: [
+        {
+            &quot;seq&quot;: 1,
+            &quot;time&quot;: &quot;10:06:05&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/30&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 30 guests&quot;
+        },
+        {
+            &quot;seq&quot;: 2,
+            &quot;time&quot;: &quot;10:06:05&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/40&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 40 management&quot;
+        },
+        {
+            &quot;seq&quot;: 3,
+            &quot;time&quot;: &quot;10:06:06&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/50&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 50 staff&quot;
+        },
+        {
+            &quot;seq&quot;: 4,
+            &quot;time&quot;: &quot;10:06:06&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/60&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 60 local&quot;
+        },
+        {
+            &quot;seq&quot;: 5,
+            &quot;time&quot;: &quot;10:06:08&quot;,
+            &quot;method&quot;: &quot;DELETE&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/99&quot;,
+            &quot;status&quot;: 204,
+            &quot;change&quot;: &quot;deleted VLAN 99&quot;
+        },
+        {
+            &quot;seq&quot;: 6,
+            &quot;time&quot;: &quot;10:06:09&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 1: deny 10.83.30.0/24 \u2192 10.83.20.0/24 tcp/22&quot;
+        },
+        {
+            &quot;seq&quot;: 7,
+            &quot;time&quot;: &quot;10:06:12&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 2: permit 10.83.10.0/24 \u2192 10.83.20.0/24 tcp/443&quot;
+        },
+        {
+            &quot;seq&quot;: 8,
+            &quot;time&quot;: &quot;10:06:16&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 3: permit 10.83.40.0/24 \u2192 10.83.20.0/24 tcp/22&quot;
+        },
+        {
+            &quot;seq&quot;: 9,
+            &quot;time&quot;: &quot;10:06:16&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 4: permit 10.83.50.0/24 \u2192 10.83.20.0/24 tcp/443&quot;
+        }
+    ]
+}
+
+========== FINAL VLAN STATE ==========
+{
+    &quot;items&quot;: [
+        {
+            &quot;id&quot;: 1,
+            &quot;name&quot;: &quot;default&quot;
+        },
+        {
+            &quot;id&quot;: 10,
+            &quot;name&quot;: &quot;users&quot;
+        },
+        {
+            &quot;id&quot;: 20,
+            &quot;name&quot;: &quot;servers&quot;
+        },
+        {
+            &quot;id&quot;: 30,
+            &quot;name&quot;: &quot;guests&quot;
+        },
+        {
+            &quot;id&quot;: 40,
+            &quot;name&quot;: &quot;management&quot;
+        },
+        {
+            &quot;id&quot;: 50,
+            &quot;name&quot;: &quot;staff&quot;
+        },
+        {
+            &quot;id&quot;: 60,
+            &quot;name&quot;: &quot;local&quot;
+        }
+    ],
+    &quot;next&quot;: null
+}
+
+========== FINAL ACL STATE ==========
+{
+    &quot;items&quot;: [
+        {
+            &quot;id&quot;: 1,
+            &quot;action&quot;: &quot;deny&quot;,
+            &quot;src&quot;: &quot;10.83.30.0/24&quot;,
+            &quot;dst&quot;: &quot;10.83.20.0/24&quot;,
+            &quot;protocol&quot;: &quot;tcp&quot;,
+            &quot;port&quot;: 22,
+            &quot;description&quot;: &quot;guests-no-ssh&quot;
+        },
+        {
+            &quot;id&quot;: 2,
+            &quot;action&quot;: &quot;permit&quot;,
+            &quot;src&quot;: &quot;10.83.10.0/24&quot;,
+            &quot;dst&quot;: &quot;10.83.20.0/24&quot;,
+            &quot;protocol&quot;: &quot;tcp&quot;,
+            &quot;port&quot;: 443,
+            &quot;description&quot;: &quot;users-to-servers-https&quot;
+        },
+        {
+            &quot;id&quot;: 3,
+            &quot;action&quot;: &quot;permit&quot;,
+            &quot;src&quot;: &quot;10.83.40.0/24&quot;,
+            &quot;dst&quot;: &quot;10.83.20.0/24&quot;,
+            &quot;protocol&quot;: &quot;tcp&quot;,
+            &quot;port&quot;: 22,
+            &quot;description&quot;: &quot;management-ssh&quot;
+        },
+        {
+            &quot;id&quot;: 4,
+            &quot;action&quot;: &quot;permit&quot;,
+            &quot;src&quot;: &quot;10.83.50.0/24&quot;,
+            &quot;dst&quot;: &quot;10.83.20.0/24&quot;,
+            &quot;protocol&quot;: &quot;tcp&quot;,
+            &quot;port&quot;: 443,
+            &quot;description&quot;: &quot;staff-to-servers-https&quot;
+        }
+    ],
+    &quot;next&quot;: null
+}</pre>
+<h3>Second run: idempotent reconciliation with no duplicate resources</h3>
+<p class="file">week7/evidence/second-run.txt</p>
+<pre id="evidence-second-run">Logged in successfully
+
+Reading current API state...
+503 Service Unavailable — retry 1/6 in 1.1s
+Current VLANs: 7
+Current ACL entries: 4
+
+========== SYNC PLAN ==========
+
+VLAN CREATE:
+  None
+
+VLAN UPDATE:
+  None
+
+VLAN DELETE:
+  None
+
+ACL CREATE:
+  None
+
+ACL DELETE:
+  None
+
+Total planned operations: 0
+===============================
+
+Already in sync. No writes were sent.
+
+Verifying final API state...
+
+Reading current API state...
+Current VLANs: 7
+Current ACL entries: 4
+
+========== VERIFICATION ==========
+VLAN state: MATCH
+ACL state:  MATCH
+SUCCESS: API state matches intent.
+
+========== AUDIT BEFORE SECOND RUN ==========
+{
+    &quot;writes&quot;: 9,
+    &quot;items&quot;: [
+        {
+            &quot;seq&quot;: 1,
+            &quot;time&quot;: &quot;10:06:05&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/30&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 30 guests&quot;
+        },
+        {
+            &quot;seq&quot;: 2,
+            &quot;time&quot;: &quot;10:06:05&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/40&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 40 management&quot;
+        },
+        {
+            &quot;seq&quot;: 3,
+            &quot;time&quot;: &quot;10:06:06&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/50&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 50 staff&quot;
+        },
+        {
+            &quot;seq&quot;: 4,
+            &quot;time&quot;: &quot;10:06:06&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/60&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 60 local&quot;
+        },
+        {
+            &quot;seq&quot;: 5,
+            &quot;time&quot;: &quot;10:06:08&quot;,
+            &quot;method&quot;: &quot;DELETE&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/99&quot;,
+            &quot;status&quot;: 204,
+            &quot;change&quot;: &quot;deleted VLAN 99&quot;
+        },
+        {
+            &quot;seq&quot;: 6,
+            &quot;time&quot;: &quot;10:06:09&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 1: deny 10.83.30.0/24 \u2192 10.83.20.0/24 tcp/22&quot;
+        },
+        {
+            &quot;seq&quot;: 7,
+            &quot;time&quot;: &quot;10:06:12&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 2: permit 10.83.10.0/24 \u2192 10.83.20.0/24 tcp/443&quot;
+        },
+        {
+            &quot;seq&quot;: 8,
+            &quot;time&quot;: &quot;10:06:16&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 3: permit 10.83.40.0/24 \u2192 10.83.20.0/24 tcp/22&quot;
+        },
+        {
+            &quot;seq&quot;: 9,
+            &quot;time&quot;: &quot;10:06:16&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 4: permit 10.83.50.0/24 \u2192 10.83.20.0/24 tcp/443&quot;
+        }
+    ]
+}
+
+========== AUDIT AFTER SECOND RUN ==========
+{
+    &quot;writes&quot;: 9,
+    &quot;items&quot;: [
+        {
+            &quot;seq&quot;: 1,
+            &quot;time&quot;: &quot;10:06:05&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/30&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 30 guests&quot;
+        },
+        {
+            &quot;seq&quot;: 2,
+            &quot;time&quot;: &quot;10:06:05&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/40&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 40 management&quot;
+        },
+        {
+            &quot;seq&quot;: 3,
+            &quot;time&quot;: &quot;10:06:06&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/50&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 50 staff&quot;
+        },
+        {
+            &quot;seq&quot;: 4,
+            &quot;time&quot;: &quot;10:06:06&quot;,
+            &quot;method&quot;: &quot;PUT&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/60&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;created VLAN 60 local&quot;
+        },
+        {
+            &quot;seq&quot;: 5,
+            &quot;time&quot;: &quot;10:06:08&quot;,
+            &quot;method&quot;: &quot;DELETE&quot;,
+            &quot;path&quot;: &quot;/api/v1/vlans/99&quot;,
+            &quot;status&quot;: 204,
+            &quot;change&quot;: &quot;deleted VLAN 99&quot;
+        },
+        {
+            &quot;seq&quot;: 6,
+            &quot;time&quot;: &quot;10:06:09&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 1: deny 10.83.30.0/24 \u2192 10.83.20.0/24 tcp/22&quot;
+        },
+        {
+            &quot;seq&quot;: 7,
+            &quot;time&quot;: &quot;10:06:12&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 2: permit 10.83.10.0/24 \u2192 10.83.20.0/24 tcp/443&quot;
+        },
+        {
+            &quot;seq&quot;: 8,
+            &quot;time&quot;: &quot;10:06:16&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 3: permit 10.83.40.0/24 \u2192 10.83.20.0/24 tcp/22&quot;
+        },
+        {
+            &quot;seq&quot;: 9,
+            &quot;time&quot;: &quot;10:06:16&quot;,
+            &quot;method&quot;: &quot;POST&quot;,
+            &quot;path&quot;: &quot;/api/v1/acl/entries&quot;,
+            &quot;status&quot;: 201,
+            &quot;change&quot;: &quot;added ACL entry 4: permit 10.83.50.0/24 \u2192 10.83.20.0/24 tcp/443&quot;
+        }
+    ]
+}</pre>
+<h3>Token expiry handling: re-authenticating on HTTP 401 and retrying</h3>
+<p class="file">week7/evidence/expiry.txt</p>
+<pre id="evidence-expiry">Logged in successfully
+
+Reading current API state...
+Current VLANs: 4
+Current ACL entries: 0
+
+========== SYNC PLAN ==========
+
+VLAN CREATE:
+  {&#x27;id&#x27;: 30, &#x27;name&#x27;: &#x27;guests&#x27;}
+  {&#x27;id&#x27;: 40, &#x27;name&#x27;: &#x27;management&#x27;}
+  {&#x27;id&#x27;: 50, &#x27;name&#x27;: &#x27;staff&#x27;}
+  {&#x27;id&#x27;: 60, &#x27;name&#x27;: &#x27;local&#x27;}
+
+VLAN UPDATE:
+  None
+
+VLAN DELETE:
+  {&#x27;id&#x27;: 99, &#x27;name&#x27;: &#x27;old-guest&#x27;}
+
+ACL CREATE:
+  {&#x27;action&#x27;: &#x27;deny&#x27;, &#x27;src&#x27;: &#x27;10.83.30.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 22, &#x27;description&#x27;: &#x27;guests-no-ssh&#x27;}
+  {&#x27;action&#x27;: &#x27;permit&#x27;, &#x27;src&#x27;: &#x27;10.83.10.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 443, &#x27;description&#x27;: &#x27;users-to-servers-https&#x27;}
+  {&#x27;action&#x27;: &#x27;permit&#x27;, &#x27;src&#x27;: &#x27;10.83.40.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 22, &#x27;description&#x27;: &#x27;management-ssh&#x27;}
+  {&#x27;action&#x27;: &#x27;permit&#x27;, &#x27;src&#x27;: &#x27;10.83.50.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 443, &#x27;description&#x27;: &#x27;staff-to-servers-https&#x27;}
+
+ACL DELETE:
+  None
+
+Total planned operations: 9
+===============================
+
+Applying plan...
+429 Too Many Requests — waiting 1.0s
+VLAN 30 created/updated
+VLAN 40 created/updated
+429 Too Many Requests — waiting 1.0s
+VLAN 50 created/updated
+VLAN 60 created/updated
+429 Too Many Requests — waiting 1.0s
+401 Unauthorized — refreshing token
+Logged in successfully
+VLAN 99 deleted
+ACL entry created: {&#x27;id&#x27;: 1, &#x27;action&#x27;: &#x27;deny&#x27;, &#x27;src&#x27;: &#x27;10.83.30.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 22, &#x27;description&#x27;: &#x27;guests-no-ssh&#x27;}
+429 Too Many Requests — waiting 1.0s
+ACL entry created: {&#x27;id&#x27;: 2, &#x27;action&#x27;: &#x27;permit&#x27;, &#x27;src&#x27;: &#x27;10.83.10.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 443, &#x27;description&#x27;: &#x27;users-to-servers-https&#x27;}
+ACL entry created: {&#x27;id&#x27;: 3, &#x27;action&#x27;: &#x27;permit&#x27;, &#x27;src&#x27;: &#x27;10.83.40.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 22, &#x27;description&#x27;: &#x27;management-ssh&#x27;}
+429 Too Many Requests — waiting 1.0s
+ACL entry created: {&#x27;id&#x27;: 4, &#x27;action&#x27;: &#x27;permit&#x27;, &#x27;src&#x27;: &#x27;10.83.50.0/24&#x27;, &#x27;dst&#x27;: &#x27;10.83.20.0/24&#x27;, &#x27;protocol&#x27;: &#x27;tcp&#x27;, &#x27;port&#x27;: 443, &#x27;description&#x27;: &#x27;staff-to-servers-https&#x27;}
+
+Verifying final API state...
+
+Reading current API state...
+429 Too Many Requests — waiting 1.0s
+401 Unauthorized — refreshing token
+Logged in successfully
+Current VLANs: 7
+Current ACL entries: 4
+
+========== VERIFICATION ==========
+VLAN state: MATCH
+ACL state:  MATCH
+SUCCESS: API state matches intent.</pre></section>
+
+<h2>Design and Implementation Explanation (from <code>week7/README.md</code>)</h2>
+<section id="readme-explanation"><h3>E4 — Design and Implementation Explanation</h3>
+<h3>1. How does <code>sync.py</code> decide what to change?</h3>
+<p>The script first reads the current VLANs and ACL entries from the API using <code>GET</code> requests. It then compares the current resources with the desired configuration in <code>intent.yaml</code> and generates a plan:</p>
+<ul>
+<li><strong>VLAN creation:</strong> If a VLAN ID exists in the intent but not in the API, the script plans to create it. For example, VLAN 40 (<code>management</code>) was missing, so the script created it.</li>
+<li><strong>VLAN deletion:</strong> If a VLAN exists in the API but is not defined in the intent, the script plans to delete it, except VLAN 1. For example, VLAN 99 (<code>old-guest</code>) was deleted because it was not required.</li>
+<li><strong>VLAN update:</strong> If the VLAN ID exists in both places but its name is different, the script plans to update the VLAN name using <code>PUT</code>.</li>
+<li><strong>ACL creation:</strong> The script compares ACL entries using their <code>action</code>, <code>source</code>, <code>destination</code>, <code>protocol</code>, <code>port</code>, and <code>description</code>. For example, the <code>users-to-servers-https</code> ACL entry was created because it was defined in the intent but missing from the API.</li>
+</ul>
+<p>The script also compares duplicate ACL entries using their counts, so it can identify missing or extra entries.</p>
+<p>---</p>
+<h3>2. For each kind of request, why is it safe to retry?</h3>
+<p>The script uses different retry strategies depending on the HTTP method:</p>
+<ul>
+<li><strong><code>GET</code>:</strong> Does not modify resources, so it is safe to retry when the API returns <code>503</code> or the connection is lost.</li>
+<li><strong><code>PUT</code>:</strong> Is idempotent. Sending the same VLAN ID and configuration multiple times produces the same final state, so it is safe to retry.</li>
+<li><strong><code>DELETE</code>:</strong> Is idempotent because deleting an already-deleted resource does not change the final state. The script also treats a <code>404</code> after a previous delete attempt as a successful deletion.</li>
+<li><strong><code>POST</code>:</strong> Normally creates a new ACL entry each time, so blindly retrying could create duplicates. The script uses an <code>Idempotency-Key</code> header to make retries of the same logical request safe.</li>
+</ul>
+<h4>Error &amp; Rate-Limit Handling</h4>
+<ul>
+<li><strong>HTTP <code>429</code>:</strong> The script waits for the <code>Retry-After</code> duration before trying again.</li>
+<li><strong>HTTP <code>503</code> &amp; connection failures:</strong> Uses exponential backoff with a small random delay (jitter).</li>
+<li><strong>HTTP <code>401</code>:</strong> Logs in again to obtain a fresh token before retrying the request.</li>
+</ul>
+<p>---</p>
+<h3>3. How did <code>PUT</code> and <code>POST</code> change the design, and how are Idempotency-Keys chosen?</h3>
+<p>VLANs support <code>PUT</code>, which is naturally idempotent. Therefore, the script can use <code>PUT</code> to create or update a VLAN safely without creating duplicate VLAN resources.</p>
+<p>ACL entries only support <code>POST</code> for creation. Since <code>POST</code> is not naturally idempotent, the script generates an <code>Idempotency-Key</code> using the student ID and a SHA-256 hash of the ACL entry&#x27;s contents (specifically <code>action</code>, <code>source</code>, <code>destination</code>, <code>protocol</code>, <code>port</code>, and <code>description</code>).</p>
+<ul>
+<li><strong>Reusing keys during retries:</strong> The same key must be reused when retrying the same <code>POST</code> request. If a new key is generated for every attempt, a lost response could cause the API to create duplicate ACL entries because it would treat each retry as a new request.</li>
+<li><strong>Re-creation edge case:</strong> Reusing the exact same content-derived key for every future creation of an identical ACL entry can also cause a problem. If an entry is deleted and later needs to be created again, the API might replay the original idempotency response instead of creating a new entry.</li>
+<li><strong>Improved design:</strong> Generate one unique key per logical creation operation, reuse it across all retries of that specific operation, and generate a new key when the entry is genuinely being created again later.</li>
+</ul>
+<p>---</p>
+<h3>4. What happens if two people run <code>sync.py</code> with different intents simultaneously?</h3>
+<p>The current implementation does not provide complete protection against concurrent synchronisation:</p>
+<ul>
+<li><strong>Last-write-wins race condition:</strong> If one person wants VLAN 40 named <code>management</code> while another wants it named <code>staff</code>, both scripts could read the original state and send conflicting <code>PUT</code> requests. The final VLAN name depends purely on which request is processed last.</li>
+<li><strong>Conflicting creation/deletion:</strong> One script could delete a resource that the other script has just created.</li>
+</ul>
+<p>To make concurrent synchronisation safe, the API should support:</p>
+<ul>
+<li><strong>Locking:</strong> Allow only one synchronisation operation to modify the same resources at a time.</li>
+<li><strong>Version checking:</strong> Use <code>ETag</code> headers or version numbers with conditional requests (<code>If-Match</code>) to prevent overwriting changes made by another client.</li>
+<li><strong>Transactions:</strong> Apply a complete set of changes atomically, or roll back if the operation fails.</li>
+<li><strong>Ownership or conflict detection:</strong> Identify which intent owns each resource and reject conflicting changes.</li>
+</ul>
+<p>These mechanisms would prevent different intents from silently overwriting each other&#x27;s changes.</p>
+<p>---</p>
+<h3>5. Where are the credentials, and how are they kept out of the repository?</h3>
+<p>The API URL, username, and password are provided through environment variables:</p>
+<ul>
+<li><code>LAB_API_URL</code></li>
+<li><code>LAB_USERNAME</code></li>
+<li><code>LAB_PASSWORD</code></li>
+</ul>
+<p>The script reads these values at runtime using Python&#x27;s <code>os.getenv()</code>, so the source code does not contain any hardcoded API tokens or passwords. The authentication token is obtained dynamically via the API login endpoint and stored only in memory while the script runs.</p>
+<p>To keep credentials out of Git:</p>
+<ul>
+<li>Sensitive local files (such as <code>.env</code> files, token files, and credential caches) are excluded via <code>.gitignore</code>.</li>
+<li>The repository is checked for accidentally committed secrets before submission.</li>
+</ul></section>
+
+<script type="application/json" id="intent-data">{
+  "student_id_last4": "4883",
+  "vlans": [
+    {
+      "id": 10,
+      "name": "users"
+    },
+    {
+      "id": 20,
+      "name": "servers"
+    },
+    {
+      "id": 30,
+      "name": "guests"
+    },
+    {
+      "id": 40,
+      "name": "management"
+    },
+    {
+      "id": 50,
+      "name": "staff"
+    },
+    {
+      "id": 60,
+      "name": "local"
+    }
+  ],
+  "acl": [
+    {
+      "action": "deny",
+      "src": "10.83.30.0/24",
+      "dst": "10.83.20.0/24",
+      "protocol": "tcp",
+      "port": 22,
+      "description": "guests-no-ssh"
+    },
+    {
+      "action": "permit",
+      "src": "10.83.10.0/24",
+      "dst": "10.83.20.0/24",
+      "protocol": "tcp",
+      "port": 443,
+      "description": "users-to-servers-https"
+    },
+    {
+      "action": "permit",
+      "src": "10.83.40.0/24",
+      "dst": "10.83.20.0/24",
+      "protocol": "tcp",
+      "port": 22,
+      "description": "management-ssh"
+    },
+    {
+      "action": "permit",
+      "src": "10.83.50.0/24",
+      "dst": "10.83.20.0/24",
+      "protocol": "tcp",
+      "port": 443,
+      "description": "staff-to-servers-https"
+    }
+  ]
+}</script>
+</body>
+</html>
