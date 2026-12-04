@@ -43,7 +43,7 @@ module example-wifi {
         type string {
           length "8..63";
         }
-	mandatory true;
+	      mandatory true;
       }
 
       leaf-list bands {
