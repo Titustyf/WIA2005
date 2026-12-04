@@ -191,14 +191,17 @@ PAGE = """<!doctype html>
   .meta, .file {{ color: #6b7280; font-size: .85rem; }}
   code {{ font-size: .88em; background: #f3f4f6; padding: .1rem .3rem; border-radius: .25rem; }}
   pre code {{ background: none; padding: 0; }}
+  .page-navigation {{ display: flex; justify-content: space-between; align-items: center; gap: 1rem; width: 100%; margin-bottom: 1rem; }}
+  .page-navigation a:last-child {{ text-align: right; }}
+  @media (max-width: 520px) {{ .page-navigation {{ flex-wrap: wrap; }} }}
 </style>
 </head>
 <body>
-<p class="meta">
-  <a href="../">← Week 2: my network</a> ·
-  <a href="../week3/">Week 3: routed</a> ·
-  <a href="../week6/">Week 6: overlay</a>
-</p>
+<div class="page-navigation">
+     <a href="../week6/">←Week 6: overlay</a>
+     <a href="../week8/">
+        Week 8→</a>
+</div>
 <h1>Intent-based network reconciliation, via REST API</h1>
 <p class="meta">Student ID ending {last4} · generated from <code>{source}</code> and <code>{readme_path}</code> by <code>make_page7.py</code> on {today}</p>
 <p id="summary">Declarative reconciliation of {n_vlans} VLANs and {n_acls} ACL entries on <code>10.{octet2}.0.0/16</code> using idempotent HTTP operations, exponential backoff, and runtime token authentication.</p>

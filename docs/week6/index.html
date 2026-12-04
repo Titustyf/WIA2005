@@ -11,12 +11,19 @@
   pre { background: #111827; color: #f3f4f6; padding: .8rem; border-radius: .4rem; overflow-x: auto; font-size: .82rem; }
   pre.mermaid { background: none; color: inherit; } pre.missing { background: #fef2f2; color: #991b1b; }
   .meta, .file { color: #6b7280; font-size: .85rem; } code { font-size: .88em; }
+    .page-navigation { display: flex; justify-content: space-between; align-items: center; gap: 1rem; width: 100%; margin-bottom: 1rem; }
+  .page-navigation a:last-child { text-align: right; }
+  @media (max-width: 520px) { .page-navigation { flex-wrap: wrap; } }
 </style>
 </head>
 <body>
-<p class="meta"><a href="../">← Week 2: my network, built from data</a> · <a href="../week3/">Week 3: routed, from data</a></p>
+<div class="page-navigation">
+     <a href="../week3/">←Week 3: routed, from data</a>
+     <a href="../week7/">
+        Week 7: Intent-based network reconciliation, via REST API→</a>
+</div>
 <h1>My data centre overlay, from data</h1>
-<p class="meta">Student ID ending 4883 · generated from <code>overlay.yaml</code> by <code>make_page6.py</code> on 2026-11-19</p>
+<p class="meta">Student ID ending 4883 · generated from <code>overlay.yaml</code> by <code>make_page6.py</code> on 2026-12-04</p>
 <p id="summary">3 hypervisors and 2 tenants (5 VMs) on <code>10.83.0.0/16</code>, joined by VXLAN.
 Every tenant's MTU was checked against the underlay before anything was built.</p>
 <p>Repository: <a id="repository" href="https://github.com/Titustyf/WIA2005">https://github.com/Titustyf/WIA2005</a></p>

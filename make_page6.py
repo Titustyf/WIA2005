@@ -113,10 +113,17 @@ PAGE = """<!doctype html>
   pre {{ background: #111827; color: #f3f4f6; padding: .8rem; border-radius: .4rem; overflow-x: auto; font-size: .82rem; }}
   pre.mermaid {{ background: none; color: inherit; }} pre.missing {{ background: #fef2f2; color: #991b1b; }}
   .meta, .file {{ color: #6b7280; font-size: .85rem; }} code {{ font-size: .88em; }}
+  .page-navigation {{ display: flex; justify-content: space-between; align-items: center; gap: 1rem; width: 100%; margin-bottom: 1rem; }}
+  .page-navigation a:last-child {{ text-align: right; }}
+  @media (max-width: 520px) {{ .page-navigation {{ flex-wrap: wrap; }} }}
 </style>
 </head>
 <body>
-<p class="meta"><a href="../">← Week 2: my network, built from data</a> · <a href="../week3/">Week 3: routed, from data</a></p>
+<div class="page-navigation">
+     <a href="../week3/">←Week 3: routed, from data</a>
+     <a href="../week7/">
+        Week 7: Intent-based network reconciliation, via REST API→</a>
+</div>
 <h1>My data centre overlay, from data</h1>
 <p class="meta">Student ID ending {last4} · generated from <code>{source}</code> by <code>make_page6.py</code> on {today}</p>
 <p id="summary">{n_hv} hypervisors and {n_tenants} tenants ({n_vms} VMs) on <code>{v4_block}</code>, joined by VXLAN.
