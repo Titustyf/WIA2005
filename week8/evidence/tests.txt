@@ -1,0 +1,11 @@
+ok    bad-duplicate-vlan-id.yaml                    Duplicate instance of "vlans". (/wic2005-intent:vlans[id='50'])
+ok    bad-icmp-port.yaml                            When condition "../protocol = 'tcp' or ../protocol = 'udp'" not satisfied. (/wic2005-inten
+ok    bad-invalid-prefix.yaml                       Unsatisfied pattern - "10.83.30.0/33" does not conform to "(([0-9]|[1-9][0-9]|1[0-9][0-9]|
+ok    bad-no-deny.yaml                              At least one deny ACL entry is required. (/wic2005-intent:acl[description='guests-no-ssh']
+ok    bad-no-permit.yaml                            At least one permit ACL entry is required. (/wic2005-intent:acl[description='guests-no-ssh
+ok    bad-too-few-acl.yaml                          Too few "acl" instances. (/wic2005-intent:acl[description='users-to-servers-https'])
+ok    bad-too-few-vlans.yaml                        Too few "vlans" instances. (/wic2005-intent:vlans[id='50'])
+ok    bad-vlan-4095.yaml                            Unsatisfied range - value "4095" is out of the allowed range. (/wic2005-intent:vlans/id) (
+ok    bad-vlan-name.yaml                            Unsatisfied pattern - "users@" does not conform to "[A-Za-z0-9_-]+". (/wic2005-intent:vlan
+ok    good.yaml                                     
+All tests behaved as expected.

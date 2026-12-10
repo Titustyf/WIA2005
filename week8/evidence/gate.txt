@@ -1,0 +1,13 @@
+===== Test 1: Normal environment =====
+INVALID: tests/bad-vlan-4095.yaml
+libyang err : Unsatisfied range - value "4095" is out of the allowed range. (/wic2005-intent:vlans/id) (line 5)
+libyang err : List instance is missing its key "id". (/wic2005-intent:vlans) (line 7)
+libyang err : Too few "vlans" instances. (/wic2005-intent:vlans[id='60'])
+Exit code: 1
+
+===== Test 2: Without API credentials =====
+INVALID: tests/bad-vlan-4095.yaml
+libyang err : Unsatisfied range - value "4095" is out of the allowed range. (/wic2005-intent:vlans/id) (line 5)
+libyang err : List instance is missing its key "id". (/wic2005-intent:vlans) (line 7)
+libyang err : Too few "vlans" instances. (/wic2005-intent:vlans[id='60'])
+Exit code: 1
