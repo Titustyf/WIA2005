@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YANG Intent Gate 4883: schema validation &amp; sync</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.55; color: #1f2937; }
+  h1 { font-size: 1.6rem; margin-bottom: .2rem; }
+  h2 { margin-top: 2.2rem; border-bottom: 1px solid #e5e7eb; padding-bottom: .25rem; }
+  h3 { margin-top: 1.4rem; color: #111827; }
+  ul { padding-left: 1.4rem; margin: .5rem 0 1rem; }
+  li { margin-bottom: .35rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; margin-bottom: 1rem; }
+  th, td { border-bottom: 1px solid #e5e7eb; padding: .35rem .5rem; text-align: left; }
+  pre { background: #111827; color: #f3f4f6; padding: .8rem; border-radius: .4rem; overflow-x: auto; font-size: .82rem; }
+  pre.missing, p.missing { background: #fef2f2; color: #991b1b; padding: .5rem .75rem; border-radius: .35rem; }
+  .meta, .file { color: #6b7280; font-size: .85rem; }
+  code { font-size: .88em; background: #f3f4f6; padding: .1rem .3rem; border-radius: .25rem; }
+  pre code { background: none; padding: 0; }
+  summary { cursor: pointer; font-size: .9rem; color: #374151; margin-bottom: .4rem; }
+  .badge { display: inline-block; font-size: .78rem; font-weight: 600; padding: .1rem .45rem; border-radius: .25rem; }
+  .badge.pass { background: #dcfce7; color: #166534; }
+  .badge.fail { background: #fee2e2; color: #991b1b; }
+  .page-navigation { display: flex; justify-content: space-between; align-items: center; gap: 1rem; width: 100%; margin-bottom: 1rem; }
+  .page-navigation a:last-child { text-align: right; }
+  @media (max-width: 520px) { .page-navigation { flex-wrap: wrap; } }
+</style>
+</head>
+<body>
+<div class="page-navigation">
+     <a href="../week7/">←Week 7: intent sync</a>
+     <a href="../week9/">Week 9→</a>
+</div>
+<h1>YANG data modeling &amp; pre-flight intent validation</h1>
+<p class="meta">Student ID ending 4883 · generated from <code>week8/intent.yaml</code>, <code>week8/wic2005-intent.yang</code>, and <code>week8/README.md</code> by <code>make_page8.py</code> on 2026-12-10</p>
+<p id="summary">Schema-gated reconciliation of 6 VLANs and 4 ACL entries on <code>10.83.0.0/16</code> using <code>week8/wic2005-intent.yang</code>, verified against 10 positive and negative validation fixtures before API execution.</p>
+
+<h2>Desired Intent (<code>week8/intent.yaml</code>)</h2>
+<h3>VLANs</h3>
+<section id="vlans"><table><tr><th>VLAN ID</th><th>Name</th><th>Subnet</th></tr><tr><td><code>10</code></td><td>users</td><td><code>10.83.10.0/24</code></td></tr><tr><td><code>20</code></td><td>servers</td><td><code>10.83.20.0/24</code></td></tr><tr><td><code>30</code></td><td>guests</td><td><code>10.83.30.0/24</code></td></tr><tr><td><code>40</code></td><td>management</td><td><code>10.83.40.0/24</code></td></tr><tr><td><code>50</code></td><td>staff</td><td><code>10.83.50.0/24</code></td></tr><tr><td><code>60</code></td><td>local</td><td><code>10.83.60.0/24</code></td></tr></table></section>
+<h3>ACL Entries</h3>
+<section id="acls"><table><tr><th>Action</th><th>Source</th><th>Destination</th><th>Protocol</th><th>Port</th><th>Description</th></tr><tr><td><code>deny</code></td><td><code>10.83.30.0/24</code></td><td><code>10.83.20.0/24</code></td><td><code>tcp</code></td><td><code>22</code></td><td>guests-no-ssh</td></tr><tr><td><code>permit</code></td><td><code>10.83.10.0/24</code></td><td><code>10.83.20.0/24</code></td><td><code>tcp</code></td><td><code>443</code></td><td>users-to-servers-https</td></tr><tr><td><code>permit</code></td><td><code>10.83.40.0/24</code></td><td><code>10.83.20.0/24</code></td><td><code>tcp</code></td><td><code>22</code></td><td>management-ssh</td></tr><tr><td><code>permit</code></td><td><code>10.83.50.0/24</code></td><td><code>10.83.20.0/24</code></td><td><code>tcp</code></td><td><code>443</code></td><td>staff-to-servers-https</td></tr></table></section>
+
+<h2>YANG Intent Schema (<code>week8/wic2005-intent.yang</code>)</h2>
+<section id="yang"><p class="file">week8/wic2005-intent.yang</p>
+<details open><summary>Show / hide YANG module</summary><pre id="yang-model">module wic2005-intent {
+  yang-version 1.1;
+
+  namespace &quot;urn:wic2005:intent&quot;;
+  prefix wic;
+
+  import ietf-inet-types {
+  prefix inet;
+}
+
+  revision 2026-12-10 {
+    description &quot;Add optional field.&quot;;
+  }
+
+  revision 2026-12-05 {
+    description &quot;Initial network intent model.&quot;;
+  }
+
+  leaf student_id_last4 {
+    type string {
+      length &quot;4&quot;;
+      pattern &#x27;[0-9]{4}&#x27;;
+    }
+    mandatory true;
+  }
+
+  list vlans {
+    key &quot;id&quot;;
+    min-elements 6;
+
+    leaf id {
+      type uint16 {
+        range &quot;2..4094&quot;;
+      }
+    }
+
+    leaf name {
+      type string {
+        length &quot;1..32&quot;;
+        pattern &#x27;[A-Za-z0-9_-]+&#x27;;
+      }
+      mandatory true;
+    }
+  }
+  
+list acl {
+  key &quot;description&quot;;
+  min-elements 4;
+
+  must &quot;count(/wic:acl[wic:action = &#x27;permit&#x27;]) &gt;= 1&quot; {
+    error-message &quot;At least one permit ACL entry is required.&quot;;
+  }
+
+  must &quot;count(/wic:acl[wic:action = &#x27;deny&#x27;]) &gt;= 1&quot; {
+    error-message &quot;At least one deny ACL entry is required.&quot;;
+  }
+
+  must &quot;count(/wic:acl[wic:port]) &gt;= 1&quot; {
+    error-message &quot;At least one ACL entry must specify a port.&quot;;
+  }
+
+  leaf description {
+    type string {
+      length &quot;1..64&quot;;
+    }
+  }
+
+  leaf action {
+    type enumeration {
+      enum permit;
+      enum deny;
+    }
+    mandatory true;
+  }
+
+  leaf src {
+    type inet:ipv4-prefix; 
+    mandatory true;
+    must &quot;starts-with(., concat(&#x27;10.&#x27;, substring(/wic:student_id_last4, 3, 2), &#x27;.&#x27;)) and number(substring-after(., &#x27;/&#x27;)) &gt;= 16&quot; {
+    error-message &quot;Source must belong to the student&#x27;s 10.NN.0.0/16 address block.&quot;;
+  }
+  }
+
+
+  leaf dst {
+    type inet:ipv4-prefix;
+    mandatory true;
+
+    must &quot;starts-with(., concat(&#x27;10.&#x27;, substring(/wic:student_id_last4, 3, 2), &#x27;.&#x27;)) and number(substring-after(., &#x27;/&#x27;)) &gt;= 16&quot; {
+      error-message &quot;Destination must belong to the student&#x27;s 10.NN.0.0/16 address block.&quot;;
+    }
+  }
+
+  leaf protocol {
+    type enumeration {
+      enum tcp;
+      enum udp;
+      enum icmp;
+      enum any;
+    }
+    default any;
+  }
+
+  leaf port {
+    type inet:port-number {
+        range &quot;1..65535&quot;;
+    }
+    when &quot;../protocol = &#x27;tcp&#x27; or ../protocol = &#x27;udp&#x27;&quot; {
+      description &quot;A port is applicable only to TCP or UDP.&quot;;
+  }
+  }
+
+  leaf log {
+  type boolean;
+  description &quot;Whether to log packets matching this ACL entry.&quot;;
+}
+}
+
+
+}</pre></details></section>
+
+<h2>Validation Fixtures (<code>week8/tests/</code>)</h2>
+<section id="tests"><table><tr><th>Fixture</th><th>Expected Result</th><th>Constraint Tested</th></tr><tr><td><code>bad-duplicate-vlan-id.yaml</code></td><td><span class="badge fail">Reject (FAIL)</span></td><td>duplicate vlan id</td></tr><tr><td><code>bad-icmp-port.yaml</code></td><td><span class="badge fail">Reject (FAIL)</span></td><td>icmp port</td></tr><tr><td><code>bad-invalid-prefix.yaml</code></td><td><span class="badge fail">Reject (FAIL)</span></td><td>invalid prefix</td></tr><tr><td><code>bad-no-deny.yaml</code></td><td><span class="badge fail">Reject (FAIL)</span></td><td>no deny</td></tr><tr><td><code>bad-no-permit.yaml</code></td><td><span class="badge fail">Reject (FAIL)</span></td><td>no permit</td></tr><tr><td><code>bad-too-few-acl.yaml</code></td><td><span class="badge fail">Reject (FAIL)</span></td><td>too few acl</td></tr><tr><td><code>bad-too-few-vlans.yaml</code></td><td><span class="badge fail">Reject (FAIL)</span></td><td>too few vlans</td></tr><tr><td><code>bad-vlan-4095.yaml</code></td><td><span class="badge fail">Reject (FAIL)</span></td><td>vlan 4095</td></tr><tr><td><code>bad-vlan-name.yaml</code></td><td><span class="badge fail">Reject (FAIL)</span></td><td>vlan name</td></tr><tr><td><code>good.yaml</code></td><td><span class="badge pass">Accept (PASS)</span></td><td>valid baseline intent</td></tr></table></section>
+
+<h2>Evidence from <code>validate.py</code> and <code>sync.py</code> runs</h2>
+<section id="evidence"><h3>Validation test suite: positive and negative YANG fixture checks</h3>
+<p class="file">week8/evidence/tests.txt</p>
+<pre id="evidence-tests">ok    bad-duplicate-vlan-id.yaml                    Duplicate instance of &quot;vlans&quot;. (/wic2005-intent:vlans[id=&#x27;50&#x27;])
+ok    bad-icmp-port.yaml                            When condition &quot;../protocol = &#x27;tcp&#x27; or ../protocol = &#x27;udp&#x27;&quot; not satisfied. (/wic2005-inten
+ok    bad-invalid-prefix.yaml                       Unsatisfied pattern - &quot;10.83.30.0/33&quot; does not conform to &quot;(([0-9]|[1-9][0-9]|1[0-9][0-9]|
+ok    bad-no-deny.yaml                              At least one deny ACL entry is required. (/wic2005-intent:acl[description=&#x27;guests-no-ssh&#x27;]
+ok    bad-no-permit.yaml                            At least one permit ACL entry is required. (/wic2005-intent:acl[description=&#x27;guests-no-ssh
+ok    bad-too-few-acl.yaml                          Too few &quot;acl&quot; instances. (/wic2005-intent:acl[description=&#x27;users-to-servers-https&#x27;])
+ok    bad-too-few-vlans.yaml                        Too few &quot;vlans&quot; instances. (/wic2005-intent:vlans[id=&#x27;50&#x27;])
+ok    bad-vlan-4095.yaml                            Unsatisfied range - value &quot;4095&quot; is out of the allowed range. (/wic2005-intent:vlans/id) (
+ok    bad-vlan-name.yaml                            Unsatisfied pattern - &quot;users@&quot; does not conform to &quot;[A-Za-z0-9_-]+&quot;. (/wic2005-intent:vlan
+ok    good.yaml                                     
+All tests behaved as expected.</pre>
+<h3>Validation gate: rejecting invalid intent before API reconciliation</h3>
+<p class="file">week8/evidence/gate.txt</p>
+<pre id="evidence-gate">===== Test 1: Normal environment =====
+INVALID: tests/bad-vlan-4095.yaml
+libyang err : Unsatisfied range - value &quot;4095&quot; is out of the allowed range. (/wic2005-intent:vlans/id) (line 5)
+libyang err : List instance is missing its key &quot;id&quot;. (/wic2005-intent:vlans) (line 7)
+libyang err : Too few &quot;vlans&quot; instances. (/wic2005-intent:vlans[id=&#x27;60&#x27;])
+Exit code: 1
+
+===== Test 2: Without API credentials =====
+INVALID: tests/bad-vlan-4095.yaml
+libyang err : Unsatisfied range - value &quot;4095&quot; is out of the allowed range. (/wic2005-intent:vlans/id) (line 5)
+libyang err : List instance is missing its key &quot;id&quot;. (/wic2005-intent:vlans) (line 7)
+libyang err : Too few &quot;vlans&quot; instances. (/wic2005-intent:vlans[id=&#x27;60&#x27;])
+Exit code: 1</pre>
+<h3>Validated update: reconciling intent after passing schema validation</h3>
+<p class="file">week8/evidence/update.txt</p>
+<pre id="evidence-update">=== 1. Backward-compatible revision 2 ===
+COMPATIBLE
+
+=== 2. Breaking change in scratch/ ===
+scratch/wic2005-intent.yang:112: error: the mandatory node log is illegally added</pre></section>
+
+<h2>Design and Implementation Explanation (from <code>week8/README.md</code>)</h2>
+<section id="readme-explanation"><h3>Week 8 – YANG Model and Network Intent</h3>
+<h3>G5 – Explain It</h3>
+<h4>1. Which rules could you not express in YANG, or only awkwardly? Where should they live instead, and why there? (Try 10.NN.40.5/24 — a prefix with host bits set — against your model, and against the lab API.)</h4>
+<p>My YANG model can validate data types, allowed values, VLAN ranges, ACL rules, and whether source and destination addresses belong to the student&#x27;s assigned network block.</p>
+<p>However, checking whether an IPv4 prefix contains host bits is difficult to express clearly in YANG.</p>
+<p>For example, I tested <code>10.83.40.5/24</code> against my model. It was accepted, even though <code>.5</code> is a host address rather than the network address for that <code>/24</code>.</p>
+<p>The Week 7 API rejects this value using Python&#x27;s <code>ipaddress.ip_network(v, strict=True)</code>. This checks that the supplied address is a valid network address without host bits set.</p>
+<p>This validation should be implemented in the API because Python provides a suitable way to perform strict network-address validation before accepting a request.</p>
+<h4>2. Your address rule is about your own block. How would one model, shared by the whole class, express &quot;addresses from the owner&#x27;s block&quot;?</h4>
+<p>A shared model should not hardcode <code>10.83.0.0/16</code>, because each student has a different assigned network block.</p>
+<p>Instead, the model can use an owner-specific value, such as <code>student_id_last4</code>, and derive the network block from that value.</p>
+<p>For example, my student ID is <code>4883</code>, so the last two digits are <code>83</code>. My assigned network block is therefore <code>10.83.0.0/16</code>.</p>
+<p>My YANG model uses the following constraint for the destination address:</p>
+<pre>leaf dst {
+    type inet:ipv4-prefix;
+    mandatory true;
+
+    must &quot;starts-with(., concat(&#x27;10.&#x27;, substring(/wic:student_id_last4, 3, 2), &#x27;.&#x27;)) and number(substring-after(., &#x27;/&#x27;)) &gt;= 16&quot; {
+      error-message &quot;Destination must belong to the student&#x27;s 10.NN.0.0/16 address block.&quot;;
+    }
+}</pre>
+<p>The same approach is used for the source address.</p>
+<p>This allows the same YANG model to be shared by the whole class. Each student&#x27;s own ID determines the permitted address block instead of requiring a separate model for every student.</p>
+<h4>3. In Week 7&#x27;s lab API, which data would be config false if it had a YANG model? Name three things.</h4>
+<p>Three examples are:</p>
+<p>| Data | Reason | |---|---| | <code>seq</code> | The API automatically generates an audit event sequence number. | | <code>time</code> | The API records the time when an operation occurs. | | <code>status</code> | The API records the HTTP status of the operation. |</p>
+<p>These values are generated by the API rather than configured by the client.</p>
+<p>Therefore, they should be marked as <code>config false</code> in YANG because they represent operational information.</p>
+<h4>4. Week 7&#x27;s API answered a bad VLAN with a 422. If the API validated against your model, what would that answer tell the client that it can&#x27;t now?</h4>
+<p>Currently, the Week 7 API returns a general error message when a request contains invalid data.</p>
+<p>For example, when VLAN ID <code>4095</code> is submitted, the API returns an error indicating that the VLAN ID must be between 1 and 4094.</p>
+<p>If the API validated requests against my YANG model, it could provide more detailed validation information, including:</p>
+<ul>
+<li>The exact data path containing the error.</li>
+<li>The invalid value.</li>
+<li>The violated YANG constraint.</li>
+<li>A description of why the validation failed.</li>
+</ul>
+<p>For example, my validation output identifies:</p>
+<pre>Unsatisfied range - value &quot;4095&quot; is out of the allowed range.
+(/wic2005-intent:vlans/id)</pre>
+<p>This helps the client identify the exact field and correct the invalid value more easily.</p>
+<h4>5. Which change in G4 would break your <code>sync.py</code>, or someone else&#x27;s client — and why didn&#x27;t yours?</h4>
+<p>The breaking change in G4 was adding <code>mandatory true</code> to the new <code>log</code> leaf.</p>
+<p>This would break existing clients and intent files because they would need to provide the new <code>log</code> field before passing YANG validation.</p>
+<p>My <code>sync.py</code> was not affected because the actual revision kept the <code>log</code> leaf optional. The synchronisation logic also does not depend on this field.</p>
+<p>Therefore, existing intent files can continue working without providing the new <code>log</code> value.</p>
+<h4>6. Your network later gains a <strong>measured</strong> value for each entry, such as the round-trip time to a server. Is it configuration or state? How is that marked in YANG, and which NMDA datastore would you read it from?</h4>
+<p>Round-trip time (RTT) is operational state because it is measured by the network rather than configured by an administrator.</p>
+<p>In YANG, it should be marked with <code>config false</code>.</p>
+<p>For example:</p>
+<pre>leaf round-trip-time {
+    type uint32;
+    units &quot;milliseconds&quot;;
+    config false;
+}</pre>
+<p>Under the Network Management Datastore Architecture (NMDA), this value should be retrieved from the &lt;operational&gt; datastore because it represents the actual measured condition of the network rather than the intended configuration.</p></section>
+
+<script type="application/json" id="intent-data">{
+  "student_id_last4": "4883",
+  "vlans": [
+    {
+      "id": 10,
+      "name": "users"
+    },
+    {
+      "id": 20,
+      "name": "servers"
+    },
+    {
+      "id": 30,
+      "name": "guests"
+    },
+    {
+      "id": 40,
+      "name": "management"
+    },
+    {
+      "id": 50,
+      "name": "staff"
+    },
+    {
+      "id": 60,
+      "name": "local"
+    }
+  ],
+  "acl": [
+    {
+      "action": "deny",
+      "src": "10.83.30.0/24",
+      "dst": "10.83.20.0/24",
+      "protocol": "tcp",
+      "port": 22,
+      "description": "guests-no-ssh"
+    },
+    {
+      "action": "permit",
+      "src": "10.83.10.0/24",
+      "dst": "10.83.20.0/24",
+      "protocol": "tcp",
+      "port": 443,
+      "description": "users-to-servers-https"
+    },
+    {
+      "action": "permit",
+      "src": "10.83.40.0/24",
+      "dst": "10.83.20.0/24",
+      "protocol": "tcp",
+      "port": 22,
+      "description": "management-ssh"
+    },
+    {
+      "action": "permit",
+      "src": "10.83.50.0/24",
+      "dst": "10.83.20.0/24",
+      "protocol": "tcp",
+      "port": 443,
+      "description": "staff-to-servers-https"
+    }
+  ]
+}</script>
+</body>
+</html>
