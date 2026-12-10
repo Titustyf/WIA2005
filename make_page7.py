@@ -200,7 +200,7 @@ PAGE = """<!doctype html>
 <div class="page-navigation">
      <a href="../week6/">←Week 6: overlay</a>
      <a href="../week8/">
-        Week 8→</a>
+        Week 8: YANG data modeling→</a>
 </div>
 <h1>Intent-based network reconciliation, via REST API</h1>
 <p class="meta">Student ID ending {last4} · generated from <code>{source}</code> and <code>{readme_path}</code> by <code>make_page7.py</code> on {today}</p>
