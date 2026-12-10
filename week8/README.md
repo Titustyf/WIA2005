@@ -102,3 +102,10 @@ leaf round-trip-time {
 ```
 
 Under the Network Management Datastore Architecture (NMDA), this value should be retrieved from the <operational> datastore because it represents the actual measured condition of the network rather than the intended configuration.
+
+
+## AI use
+
+- **Google Gemini:** Used to assist with problem-solving, syntax checking, and generating `make_page8.py`.
+- **ChatGPT:** Used to structure the workflow process and to review and refine the written explanations.
+- **Verification:** All code, commands, and explanations were reviewed, run locally, and verified against the captured Week 8 evidence before submission.
