@@ -102,8 +102,9 @@ list acl {
   }
 
   leaf port {
-    type inet:port-number;
-
+    type inet:port-number {
+        range "1..65535";
+    }
     when "../protocol = 'tcp' or ../protocol = 'udp'" {
       description "A port is applicable only to TCP or UDP.";
   }

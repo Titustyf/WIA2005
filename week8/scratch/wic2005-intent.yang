@@ -1,0 +1,121 @@
+module wic2005-intent {
+  yang-version 1.1;
+
+  namespace "urn:wic2005:intent";
+  prefix wic;
+
+  import ietf-inet-types {
+  prefix inet;
+}
+
+  revision 2026-12-10 {
+    description "Add optional field.";
+  }
+
+  revision 2026-12-05 {
+    description "Initial network intent model.";
+  }
+
+  leaf student_id_last4 {
+    type string {
+      length "4";
+      pattern '[0-9]{4}';
+    }
+    mandatory true;
+  }
+
+  list vlans {
+    key "id";
+    min-elements 6;
+
+    leaf id {
+      type uint16 {
+        range "2..4094";
+      }
+    }
+
+    leaf name {
+      type string {
+        length "1..32";
+        pattern '[A-Za-z0-9_-]+';
+      }
+      mandatory true;
+    }
+  }
+  
+list acl {
+  key "description";
+  min-elements 4;
+
+  must "count(/wic:acl[wic:action = 'permit']) >= 1" {
+    error-message "At least one permit ACL entry is required.";
+  }
+
+  must "count(/wic:acl[wic:action = 'deny']) >= 1" {
+    error-message "At least one deny ACL entry is required.";
+  }
+
+  must "count(/wic:acl[wic:port]) >= 1" {
+    error-message "At least one ACL entry must specify a port.";
+  }
+
+  leaf description {
+    type string {
+      length "1..64";
+    }
+  }
+
+  leaf action {
+    type enumeration {
+      enum permit;
+      enum deny;
+    }
+    mandatory true;
+  }
+
+  leaf src {
+    type inet:ipv4-prefix; 
+    mandatory true;
+    must "starts-with(., concat('10.', substring(/wic:student_id_last4, 3, 2), '.')) and number(substring-after(., '/')) >= 16" {
+    error-message "Source must belong to the student's 10.NN.0.0/16 address block.";
+  }
+  }
+
+
+  leaf dst {
+    type inet:ipv4-prefix;
+    mandatory true;
+
+    must "starts-with(., concat('10.', substring(/wic:student_id_last4, 3, 2), '.')) and number(substring-after(., '/')) >= 16" {
+      error-message "Destination must belong to the student's 10.NN.0.0/16 address block.";
+    }
+  }
+
+  leaf protocol {
+    type enumeration {
+      enum tcp;
+      enum udp;
+      enum icmp;
+      enum any;
+    }
+    default any;
+  }
+
+  leaf port {
+    type inet:port-number {
+        range "1..65535";
+    }
+    when "../protocol = 'tcp' or ../protocol = 'udp'" {
+      description "A port is applicable only to TCP or UDP.";
+  }
+  }
+
+  leaf log {
+  type boolean;
+  mandatory true;
+  description "Whether to log packets matching this ACL entry.";
+}
+}
+
+
+}
