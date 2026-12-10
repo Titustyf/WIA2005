@@ -1,0 +1,5 @@
+=== 1. Backward-compatible revision 2 ===
+COMPATIBLE
+
+=== 2. Breaking change in scratch/ ===
+scratch/wic2005-intent.yang:112: error: the mandatory node log is illegally added

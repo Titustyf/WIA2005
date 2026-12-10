@@ -8,6 +8,10 @@ module wic2005-intent {
   prefix inet;
 }
 
+  revision 2026-12-10 {
+    description "Add optional field.";
+  }
+
   revision 2026-12-05 {
     description "Initial network intent model.";
   }
@@ -104,6 +108,11 @@ list acl {
       description "A port is applicable only to TCP or UDP.";
   }
   }
+
+  leaf log {
+  type boolean;
+  description "Whether to log packets matching this ACL entry.";
+}
 }
 
 
